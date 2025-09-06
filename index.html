@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>To-Do + Pomodoro (Auto-Done)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- NAV + Tabs -->
+  <nav class="nav">
+    <div class="tabbar">
+      <button class="tabbtn active" data-tab="todo">To-Do</button>
+      <button class="tabbtn" data-tab="pomo">Pomodoro</button>
+    </div>
+    <div class="right">
+      <span class="chip">สตรีค <b id="streak">0</b> วัน</span>
+      <button class="btn" id="theme">โหมดสว่าง/มืด</button>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- ==== SECTION: To-Do ==== -->
+    <section id="sec-todo" class="section active">
+      <div class="card">
+        <h1>รายการงานรายวิชา</h1>
+        <form id="taskForm" class="row stack">
+          <input id="title" placeholder="ชื่องาน เช่น แบบฝึกหัดที่ 3" required>
+          <input id="subject" placeholder="วิชา เช่น คณิตศาสตร์">
+          <input id="due" type="date" aria-label="กำหนดส่ง">
+          <div class="row">
+            <button class="btn" type="submit">เพิ่มงาน</button>
+            <button class="btn ghost" type="button" id="clearDone">ลบงานที่เสร็จ</button>
+          </div>
+        </form>
+      </div>
+
+      <ul id="taskList" class="list"></ul>
+
+      <div class="card">
+        <h2>สรุปวันนี้</h2>
+        <div class="progress" style="margin:8px 0 6px">
+          <div id="bar" class="bar"></div>
+        </div>
+        <div class="small">งานวันนี้ <b id="todayText">0/0</b></div>
+      </div>
+    </section>
+
+    <!-- ==== SECTION: Pomodoro ==== -->
+    <section id="sec-pomo" class="section">
+      <div class="card">
+        <h1>Pomodoro</h1>
+        <div class="row stack">
+          <select id="workSelect" aria-label="เลือกงานที่จะทำ">
+            <option value="">— เลือกงาน/วิชาที่จะทำ —</option>
+          </select>
+          <div class="row">
+            <button id="focus25" class="btn ghost" type="button">โฟกัส 25</button>
+            <button id="break5" class="btn ghost" type="button">พัก 5</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="text-align:center">
+        <div class="small" id="modeLabel">โหมดโฟกัส (25 นาที)</div>
+        <div id="time" class="clock">25:00</div>
+        <div class="row" style="justify-content:center;margin-top:8px">
+          <button id="start" class="btn">เริ่ม</button>
+          <button id="pause" class="btn ghost">พัก/หยุด</button>
+          <button id="reset" class="btn">รีเซ็ต</button>
+        </div>
+        <p class="small" style="margin-top:10px">
+          เมื่อเวลาหมด ระบบจะติ๊กงานที่เลือกให้ “เสร็จ” อัตโนมัติ ✅
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* ===== helpers & storage ===== */
+    const $ = s => document.querySelector(s);
+    const todayStr = () => new Date().toISOString().slice(0,10);
+    const getJSON = (k, fb) => { try { return JSON.parse(localStorage.getItem(k)) ?? fb; } catch { return fb; } };
+    const setJSON = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+    const K = { TASKS:'ss_tasks_tabs', STREAK:'ss_streak_tabs' };
+
+    /* ===== theme ===== */
+    (()=>{ const t = localStorage.getItem('ss_theme')||'light';
+      if(t==='dark') document.body.classList.add('dark');
+      $('#theme').onclick=()=>{
+        document.body.classList.toggle('dark');
+        localStorage.setItem('ss_theme', document.body.classList.contains('dark')?'dark':'light');
+      };
+    })();
+
+    /* ===== tabs ===== */
+    document.querySelectorAll('.tabbtn').forEach(btn=>{
+      btn.onclick = ()=>{
+        document.querySelectorAll('.tabbtn').forEach(x=>x.classList.remove('active'));
+        document.querySelectorAll('.section').forEach(x=>x.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        $('#sec-'+tab).classList.add('active');
+        if(tab==='pomo') refreshWorkSelect();
+      };
+    });
+
+    /* ===== state ===== */
+    let tasks = getJSON(K.TASKS, []); // {id,title,subject,due,done,doneAt,createdAt}
+    function save(){ setJSON(K.TASKS, tasks); }
+
+    /* ===== To-Do ===== */
+    const list = $('#taskList'), bar = $('#bar'), todayText=$('#todayText');
+
+    function renderTodo(){
+      list.innerHTML = '';
+      const tdy = todayStr();
+
+      // sort: not-done first then due date
+      tasks.sort((a,b)=> (a.done===b.done?0:a.done?1:-1) || (a.due||'9999-12-31').localeCompare(b.due||'9999-12-31'));
+
+      tasks.forEach(t=>{
+        const li = document.createElement('li'); li.className='task-card';
+        li.innerHTML = `
+          <div class="task-left">
+            <input type="checkbox" ${t.done?'checked':''} aria-label="ทำเสร็จ">
+            <div>
+              <div class="task-title">${t.title} ${t.done?'✅':''}</div>
+              <div class="task-meta small">
+                วิชา: <b>${t.subject||'-'}</b><br>• กำหนด: ${t.due||'-'}
+              </div>
+            </div>
+          </div>
+          <div class="controls">
+            <input type="number" class="mini" min="1" max="180" step="1" value="25" aria-label="ตั้งเวลา(นาที)">
+            <button class="btn start">ไปจับเวลา</button>
+            <button class="btn ghost del">ลบ</button>
+          </div>
+        `;
+        // toggle done
+        li.querySelector('input[type="checkbox"]').onchange = e=>{
+          if(e.target.checked && !t.done){ t.done=true; t.doneAt=todayStr(); bumpStreakOncePerDay(); }
+          else if(!e.target.checked && t.done){ t.done=false; t.doneAt=null; }
+          save(); renderTodo(); refreshWorkSelect();
+        };
+        // delete
+        li.querySelector('.del').onclick = ()=>{
+          tasks = tasks.filter(x=>x!==t); save(); renderTodo(); refreshWorkSelect();
+        };
+        // go to timer for this task
+        li.querySelector('.start').onclick = ()=>{
+          const mins = Math.max(1, Math.min(180, Number(li.querySelector('.mini').value)||25));
+          gotoPomoWithTask(t.id, mins);
+        };
+        list.appendChild(li);
+      });
+
+      const dueToday = tasks.filter(x=>x.due===tdy).length;
+      const doneToday = tasks.filter(x=>x.doneAt===tdy).length;
+      const pct = dueToday ? Math.min(100, Math.round(doneToday/dueToday*100)) : (doneToday?100:0);
+      bar.style.width = pct + '%';
+      todayText.textContent = `${doneToday}/${dueToday||0}`;
+
+      const s = getJSON(K.STREAK, {count:0,lastDone:null});
+      $('#streak').textContent = s.count || 0;
+    }
+
+    $('#taskForm').onsubmit = e=>{
+      e.preventDefault();
+      const title = $('#title').value.trim(); if(!title) return;
+      const subject = $('#subject').value.trim();
+      const due = $('#due').value || '';
+      const id = (crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random());
+      tasks.push({id,title,subject,due,done:false,doneAt:null,createdAt:todayStr()});
+      $('#title').value=''; $('#subject').value='';
+      save(); renderTodo(); refreshWorkSelect();
+    };
+    $('#clearDone').onclick = ()=>{ tasks = tasks.filter(t=>!t.done); save(); renderTodo(); refreshWorkSelect(); };
+
+    /* ===== Pomodoro (auto check done) ===== */
+    const timeEl = $('#time'), modeLabel = $('#modeLabel'), selectEl = $('#workSelect');
+    let mode='focus', seconds=25*60, timer=null;
+
+    function fmt(s){ const m=Math.floor(s/60); return `${m}:${String(s%60).padStart(2,'0')}`; }
+    function renderTimer(){ timeEl.textContent = fmt(seconds); modeLabel.textContent = (mode==='focus'?'โหมดโฟกัส (25 นาที)':'โหมดพัก (5 นาที)'); }
+    function setMode(m){ mode=m; seconds=(m==='focus'?25*60:5*60); renderTimer(); }
+    function beep(){ const C=window.AudioContext||window.webkitAudioContext; const ctx=new C(); const o=ctx.createOscillator(), g=ctx.createGain(); o.type='sine';o.frequency.value=880;g.gain.value=0.05;o.connect(g);g.connect(ctx.destination);o.start();setTimeout(()=>{o.stop();ctx.close();},600); }
+
+    function refreshWorkSelect(){
+      const current = selectEl.value;
+      selectEl.innerHTML = `<option value="">— เลือกงาน/วิชาที่จะทำ —</option>`;
+      tasks.filter(t=>!t.done).forEach(t=>{
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.textContent = `${t.title} • ${t.subject||'-'}`;
+        selectEl.appendChild(opt);
+      });
+      if([...selectEl.options].some(o=>o.value===current)) selectEl.value=current;
+    }
+
+    function start(){ if(timer) return;
+      if(!selectEl.value && mode==='focus'){ alert('กรุณาเลือกงาน/วิชาก่อนเริ่มจับเวลา'); return; }
+      timer = setInterval(tick,1000);
+      selectEl.disabled = true;
+    }
+    function pause(){ if(timer){ clearInterval(timer); timer=null; selectEl.disabled=false; } }
+    function reset(){ pause(); seconds=(mode==='focus'?25*60:5*60); renderTimer(); }
+
+    function tick(){
+      seconds--; renderTimer();
+      if(seconds<=0){
+        clearInterval(timer); timer=null; beep();
+
+        if(mode==='focus'){
+          const id = selectEl.value;
+          if(id){
+            const t = tasks.find(x=>x.id===id);
+            if(t && !t.done){
+              t.done = true; t.doneAt = todayStr(); bumpStreakOncePerDay(); save();
+              alert(`เสร็จรอบโฟกัส: ติ๊กงาน "${t.title}" ✅`);
+            }
+          }
+          renderTodo(); refreshWorkSelect();
+        }
+        selectEl.disabled = false;
+        setMode(mode==='focus' ? 'break' : 'focus');
+      }
+    }
+
+    $('#start').onclick=start; $('#pause').onclick=pause; $('#reset').onclick=reset;
+    $('#focus25').onclick=()=>{ setMode('focus'); };
+    $('#break5').onclick=()=>{ setMode('break'); };
+    renderTimer();
+
+    /* ===== expose: go to Pomodoro with task + minutes ===== */
+    function gotoPomoWithTask(taskId, minutes){
+      // switch tab
+      document.querySelector('.tabbtn[data-tab="pomo"]').click();
+      refreshWorkSelect();
+      selectEl.value = taskId;
+      setMode('focus');
+      seconds = Math.max(1, Math.min(180, minutes)) * 60;
+      renderTimer();
+      start(); // auto start
+    }
+
+    /* ===== streak logic ===== */
+    function bumpStreakOncePerDay(){
+      const s = getJSON(K.STREAK, {count:0,lastDone:null});
+      const t = todayStr();
+      if(s.lastDone === t) { setJSON(K.STREAK, s); return; }
+      if(!s.lastDone) s.count = 1;
+      else{
+        const diff = Math.round((new Date(t)-new Date(s.lastDone))/86400000);
+        s.count = (diff===1)? s.count+1 : 1;
+      }
+      s.lastDone = t; setJSON(K.STREAK, s);
+      $('#streak').textContent = s.count;
+    }
+
+    /* boot */
+    renderTodo(); refreshWorkSelect();
+  </script>
+</body>
+</html>
